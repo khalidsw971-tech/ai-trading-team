@@ -1,0 +1,7 @@
+.venv/
+.env
+.env.forex
+*.db
+KILL
+__pycache__/
+.pytest_cache/
