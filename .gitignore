@@ -1,6 +1,7 @@
 .venv/
 .env
 .env.forex
+.env.cfi
 *.db
 KILL
 __pycache__/

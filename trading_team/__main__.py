@@ -26,6 +26,8 @@ from .team import Desk
 
 def build(s: Settings) -> Desk:
     j = Journal(s.db_path)
+    if s.market == "forex" and s.broker == "mt5":
+        return build_mt5(s, j)
     if s.market == "forex":
         from .oanda import OandaBroker, OandaClient, OandaData
         # paper: local simulation on OANDA prices; testnet: OANDA practice account; live: real
@@ -50,6 +52,31 @@ def build(s: Settings) -> Desk:
         data = CcxtData(ex)
         quote = s.symbols[0].split("/")[1]
         broker = CcxtBroker(ex, quote=quote)
+    return Desk(s, ClaudeLLM(s.model), data, broker, j)
+
+
+def build_mt5(s: Settings, j: Journal, mt5=None) -> Desk:
+    """CFI or any MT5 broker. paper: local simulation on MT5 prices (any account);
+    testnet: orders on a DEMO account only; live: orders on a REAL account only."""
+    from .mt5 import Mt5Broker, Mt5Data, Mt5Session
+    session = Mt5Session(s.mt5_login, s.mt5_password, s.mt5_server, s.mt5_path,
+                         s.mt5_symbol_suffix, s.mt5_magic, s.mt5_deviation, mt5=mt5)
+    acct = session.account()
+    is_real = acct.trade_mode == session.mt5.ACCOUNT_TRADE_MODE_REAL
+    if s.mode == "testnet" and is_real:
+        raise ValueError(f"MT5 account {acct.login} is a REAL account, but TRADING_MODE=testnet. "
+                         "Log in to a demo account for testnet.")
+    if s.mode == "live" and not is_real:
+        raise ValueError(f"MT5 account {acct.login} is a demo account: use TRADING_MODE=testnet.")
+    s.account_currency = acct.currency
+    for sym in s.symbols:  # fail early on names the broker doesn't offer
+        session.info(sym)
+    data = Mt5Data(session)
+    if s.mode == "paper":
+        broker = PaperBroker(j, s.paper_start_balance, s.paper_fee_pct, s.paper_slippage_pct,
+                             leverage=s.paper_leverage)
+    else:
+        broker = Mt5Broker(session)
     return Desk(s, ClaudeLLM(s.model), data, broker, j)
 
 
@@ -89,7 +116,7 @@ def main() -> None:
         logging.warning("LIVE MODE - REAL MONEY")
     try:
         desk = build(s)
-    except ValueError as e:
+    except (ValueError, RuntimeError) as e:  # bad settings, or MT5 / broker connection errors
         raise SystemExit(f"Setup error: {e}")
     if args.cmd == "status":
         acct = desk.account()

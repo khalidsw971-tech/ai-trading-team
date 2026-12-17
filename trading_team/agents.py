@@ -51,10 +51,12 @@ MARKETS = {
                  "and macro events (Fed, CPI) that move risk assets"),
     },
     "forex": {
-        "desk": ("a forex desk trading major currency pairs through a margin broker; it can go long "
-                 "or short, and a risk manager in code limits leverage"),
+        "desk": ("a forex and CFD desk trading currency pairs (and, where configured, gold or index "
+                 "CFDs) through a margin broker; it can go long or short, and a risk manager in code "
+                 "limits leverage"),
         "news": ("central bank decisions and speeches, rate expectations, CPI, jobs reports (NFP), "
-                 "GDP, PMIs, and geopolitical events affecting both currencies of the pair"),
+                 "GDP, PMIs, and geopolitical events affecting both currencies of the pair; for gold, "
+                 "real yields, the dollar and safe-haven flows; for indices, earnings and risk sentiment"),
     },
 }
 

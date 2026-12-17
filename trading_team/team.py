@@ -32,6 +32,9 @@ class Desk:
     # ---------- prices ----------
     def conv(self, symbol: str) -> float:
         """Value of one unit of the symbol's quote currency in the account currency."""
+        from_broker = getattr(self.data, "conv", None)
+        if from_broker:  # MT5 values every symbol itself (gold, indices, crosses)
+            return from_broker(symbol)
         quote, acct = symbol.split("/")[1], self.s.account_currency
         if quote == acct:
             return 1.0

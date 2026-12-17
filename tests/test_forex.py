@@ -113,7 +113,7 @@ def test_paper_short_profit_in_usd(fx_desk):
 
 def test_forex_prompts_allow_short(fx_desk):
     d, _ = fx_desk
-    assert "SHORT: open a short" in d.pm.system and "forex desk" in d.pm.system
+    assert "SHORT: open a short" in d.pm.system and "forex and CFD desk" in d.pm.system
     assert "central bank" in d.news.system
 
 
@@ -125,7 +125,7 @@ def test_forex_settings_from_env(monkeypatch):
     s = Settings.from_env(env_file=None)
     assert s.allow_short and s.account_currency == "USD" and s.oanda_env == "practice"
     assert s.symbols == ["EUR/USD", "USD/JPY"] and s.paper_leverage == 20
-    assert s.db_path.name == "trading_team_forex_testnet.db"
+    assert s.db_path.name == "trading_team_forex_oanda_testnet.db" and s.broker == "oanda"
 
 
 # ---------------- OANDA, against a fake v20 server ----------------

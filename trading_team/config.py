@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 LIVE_CONFIRM_PHRASE = "I_ACCEPT_REAL_MONEY_RISK"
 VALID_MODES = ("paper", "testnet", "live")
 VALID_MARKETS = ("crypto", "forex")
+VALID_FX_BROKERS = ("oanda", "mt5")
 
 
 def _f(name: str, default: float) -> float:
@@ -60,6 +61,14 @@ class Settings:
     oanda_token: str = ""
     oanda_account_id: str = ""
     oanda_env: str = "practice"          # practice | live (data source in paper mode)
+    broker: str = "oanda"                # forex broker: oanda | mt5 (CFI and other MT5 brokers)
+    mt5_login: int = 0
+    mt5_password: str = ""
+    mt5_server: str = ""
+    mt5_path: str = ""
+    mt5_symbol_suffix: str = ""
+    mt5_magic: int = 20261217
+    mt5_deviation: int = 20
     audit_enabled: bool = True           # auditor reviews every new position + daily report
     auditor_can_halt: bool = False       # let a should_pause report switch the kill switch on
     report_dir: Path = Path("reports")
@@ -102,6 +111,9 @@ class Settings:
             raise ValueError("ALLOW_SHORT is not supported for crypto: the desk trades spot only")
         # testnet means the OANDA practice account, live means the real one
         oanda_env = {"testnet": "practice", "live": "live"}.get(mode, os.getenv("OANDA_ENV", "practice"))
+        broker = os.getenv("BROKER", "oanda").strip().lower() if forex else "ccxt"
+        if forex and broker not in VALID_FX_BROKERS:
+            raise ValueError(f"BROKER must be one of {VALID_FX_BROKERS}, got {broker!r}")
         return cls(
             market=market,
             mode=mode,
@@ -123,10 +135,19 @@ class Settings:
             oanda_token=os.getenv("OANDA_TOKEN", ""),
             oanda_account_id=os.getenv("OANDA_ACCOUNT_ID", ""),
             oanda_env=oanda_env,
+            broker=broker,
+            mt5_login=_i("MT5_LOGIN", 0),
+            mt5_password=os.getenv("MT5_PASSWORD", ""),
+            mt5_server=os.getenv("MT5_SERVER", ""),
+            mt5_path=os.getenv("MT5_PATH", ""),
+            mt5_symbol_suffix=os.getenv("MT5_SYMBOL_SUFFIX", ""),
+            mt5_magic=_i("MT5_MAGIC", 20261217),
+            mt5_deviation=_i("MT5_DEVIATION", 20),
             audit_enabled=_b("AUDIT_ENABLED", True),
             auditor_can_halt=_b("AUDITOR_CAN_HALT", False),
             report_dir=Path(os.getenv("REPORT_DIR", "reports")),
-            db_path=Path(os.getenv("DB_PATH", f"trading_team_{market}_{mode}.db")),
+            db_path=Path(os.getenv("DB_PATH", f"trading_team_{market}_{broker}_{mode}.db"
+                                   if forex else f"trading_team_{market}_{mode}.db")),
             kill_file=Path(os.getenv("KILL_FILE", "KILL")),
             risk=risk,
         )
