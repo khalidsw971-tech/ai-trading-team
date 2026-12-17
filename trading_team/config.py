@@ -60,6 +60,9 @@ class Settings:
     oanda_token: str = ""
     oanda_account_id: str = ""
     oanda_env: str = "practice"          # practice | live (data source in paper mode)
+    audit_enabled: bool = True           # auditor reviews every new position + daily report
+    auditor_can_halt: bool = False       # let a should_pause report switch the kill switch on
+    report_dir: Path = Path("reports")
     db_path: Path = Path("trading_team.db")
     kill_file: Path = Path("KILL")
     risk: RiskLimits = field(default_factory=RiskLimits)
@@ -120,6 +123,9 @@ class Settings:
             oanda_token=os.getenv("OANDA_TOKEN", ""),
             oanda_account_id=os.getenv("OANDA_ACCOUNT_ID", ""),
             oanda_env=oanda_env,
+            audit_enabled=_b("AUDIT_ENABLED", True),
+            auditor_can_halt=_b("AUDITOR_CAN_HALT", False),
+            report_dir=Path(os.getenv("REPORT_DIR", "reports")),
             db_path=Path(os.getenv("DB_PATH", f"trading_team_{market}_{mode}.db")),
             kill_file=Path(os.getenv("KILL_FILE", "KILL")),
             risk=risk,

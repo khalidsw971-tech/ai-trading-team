@@ -6,11 +6,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
-from .agents import NewsAnalyst, PortfolioManager, TechnicalAnalyst
+from .agents import Auditor, NewsAnalyst, PortfolioManager, TechnicalAnalyst
+from .audit import day_bounds, run_audit
 from .config import Settings
 from .indicators import summarize
 from .journal import Journal, today
-from .risk import Account, RiskManager
+from .risk import Account, RiskManager, Verdict
 
 log = logging.getLogger("desk")
 
@@ -26,6 +27,7 @@ class Desk:
         self.news = NewsAnalyst(llm, m) if settings.enable_news else None
         self.pm = PortfolioManager(llm, m, short)
         self.risk = RiskManager(settings.risk, allow_short=short)
+        self.auditor = Auditor(llm, m) if settings.audit_enabled else None
 
     # ---------- prices ----------
     def conv(self, symbol: str) -> float:
@@ -136,9 +138,28 @@ class Desk:
             "desk_halted": acct.killed or self.risk.daily_loss_hit(acct),
         }
         decision = self.pm.decide(symbol, price, tech, news, portfolio, asdict(self.s.risk))
-        verdict = self.risk.review(decision, symbol, price, acct, conv)
-        self.j.log_decision(symbol, price, tech, news, decision, verdict)
+
+        # The auditor sees every proposal to open a position. Closing and holding never wait on it.
+        review = verdict = None
+        final = decision
+        if self.auditor and decision and decision.action in ("LONG", "SHORT"):
+            review = self.auditor.review(symbol, price, decision, tech, news, portfolio,
+                                         self.j.recent_fills(10))
+            if review is None:
+                final = None
+                verdict = Verdict(False, "auditor unavailable - not opening")
+            elif review.verdict == "REJECT":
+                final = None
+                verdict = Verdict(False, "auditor rejected: " + "; ".join(review.concerns[:3]))
+            else:
+                # the auditor can only lower confidence, never raise it
+                conf = min(decision.confidence, max(0.0, review.adjusted_confidence))
+                final = decision.model_copy(update={"confidence": conf})
+        if verdict is None:  # the auditor didn't block it: the risk manager has the last word
+            verdict = self.risk.review(final, symbol, price, acct, conv)
+        self.j.log_decision(symbol, price, tech, news, decision, verdict, review)
         log.info("%s %s -> %s", symbol, decision.action if decision else "NONE", verdict.reason)
+        decision = final
 
         if verdict.approved and verdict.side in ("long", "short"):
             self._enter(symbol, verdict.side, verdict.qty, price, conv, verdict.stop, verdict.target,
@@ -166,6 +187,30 @@ class Desk:
         self.j.log_equity(self.account().equity)
         return results
 
+    # ---------- auditor's report ----------
+    def audit(self, start: str, end: str):
+        if not self.auditor:
+            raise ValueError("the auditor is disabled (AUDIT_ENABLED=false)")
+        stats, report, path = run_audit(self.s, self.j, self.auditor, start, end)
+        if report and report.should_pause and self.s.auditor_can_halt:
+            self.s.kill_file.write_text("auditor recommended a pause")
+            log.warning("auditor switched the kill switch ON")
+        return stats, report, path
+
+    def daily_audit(self) -> None:
+        """Once per UTC day, audit the previous day the desk was running."""
+        if not self.auditor:
+            return
+        last = self.j.get("last_audit_day")
+        if last == today():
+            return
+        self.j.set("last_audit_day", today())
+        if last:
+            try:
+                self.audit(*day_bounds(last))
+            except Exception as e:
+                log.exception("daily audit failed: %s", e)
+
     def flatten(self, reason="manual flatten") -> None:
         self._reconcile()
         for sym in list(self.j.positions()):
@@ -177,6 +222,7 @@ class Desk:
         while True:
             try:
                 if time.time() >= next_cycle:
+                    self.daily_audit()
                     self.cycle()
                     next_cycle = time.time() + self.s.cycle_minutes * 60
                 else:

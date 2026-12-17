@@ -7,6 +7,8 @@
   python -m trading_team kill           # stop new entries (exits still work)
   python -m trading_team kill --flatten # stop and close every position now
   python -m trading_team resume         # remove the kill switch
+  python -m trading_team audit          # auditor's report for today (UTC)
+  python -m trading_team audit --day 2026-12-16
 """
 from __future__ import annotations
 
@@ -61,6 +63,8 @@ def main() -> None:
     k = sub.add_parser("kill")
     k.add_argument("--flatten", action="store_true")
     sub.add_parser("resume")
+    a = sub.add_parser("audit")
+    a.add_argument("--day", help="UTC day to audit, YYYY-MM-DD (default: today)")
     args = p.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -96,6 +100,18 @@ def main() -> None:
             "kill_switch": acct.killed, "open_positions": acct.open_positions,
             "recent_fills": desk.j.recent_fills(10),
         }, indent=1, ensure_ascii=False, default=str))
+    elif args.cmd == "audit":
+        from .audit import day_bounds
+        from .journal import today
+        try:
+            stats, report, path = desk.audit(*day_bounds(args.day or today()))
+        except ValueError as e:
+            raise SystemExit(str(e))
+        print(f"Report: {path}")
+        if report:
+            print(f"Grade: {report.grade}" + ("  -  AUDITOR RECOMMENDS A PAUSE" if report.should_pause else ""))
+        else:
+            print("No auditor report (no activity in the period, or the auditor did not answer).")
     elif args.once:
         desk.cycle()
     else:

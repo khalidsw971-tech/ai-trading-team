@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from trading_team.agents import NewsView, TechnicalView, TradeDecision
+from trading_team.agents import AuditReport, AuditReview, NewsView, TechnicalView, TradeDecision
 from trading_team.brokers import PaperBroker
 from trading_team.config import RiskLimits, Settings
 from trading_team.journal import Journal
@@ -90,15 +90,26 @@ class ScriptedLLM:
     def __init__(self):
         self.calls = []
         self.next_decision = None
+        self.next_review = AuditReview(verdict="APPROVE", adjusted_confidence=1.0, concerns=[],
+                                       summary="سليم")
+        self.next_report = AuditReport(grade="B", summary="أداء مقبول", what_went_well=["التزام بالوقف"],
+                                       mistakes=[], rule_concerns=[], recommendations=["استمر"],
+                                       should_pause=False)
+        self.last_user = {}
 
     def ask(self, system, user, schema, effort="medium", web_search=False):
         self.calls.append((schema.__name__, effort, web_search))
+        self.last_user[schema.__name__] = user
         if schema is TechnicalView:
             return TechnicalView(trend="bullish", strength=0.7, support_levels=[1], resistance_levels=[2],
                                  long_stop=1, long_target=2, short_stop=0, short_target=0, summary="صاعد")
         if schema is NewsView:
             return NewsView(sentiment="neutral", score=0, major_events=[], upcoming_events=[],
                             risk_flags=[], summary="لا شيء")
+        if schema is AuditReview:
+            return self.next_review
+        if schema is AuditReport:
+            return self.next_report
         return self.next_decision
 
 
@@ -118,7 +129,8 @@ def test_cycle_buy_then_stop_loss(desk):
 
     out = d.cycle()
     assert out[0]["verdict"].approved
-    assert sorted(c[0] for c in llm.calls) == ["NewsView", "TechnicalView", "TradeDecision"]
+    assert sorted(c[0] for c in llm.calls) == ["AuditReview", "NewsView", "TechnicalView", "TradeDecision"]
+    assert ("AuditReview", "high", False) in llm.calls
     assert ("NewsView", "low", True) in llm.calls
     pos = d.j.positions()["BTC/USDT"]
     assert pos["side"] == "long"

@@ -1,4 +1,5 @@
-"""The team. Three Claude roles; risk and execution are plain code (see risk.py, brokers.py)."""
+"""The team. Four Claude roles (technical, news, portfolio manager, auditor);
+risk and execution are plain code (see risk.py, brokers.py)."""
 from __future__ import annotations
 
 import json
@@ -139,3 +140,76 @@ class PortfolioManager:
             "risk_limits": limits,
         }, ensure_ascii=False, indent=1, default=str)
         return self.llm.ask(self.system, user, TradeDecision, effort="high")
+
+
+# ---------- the auditor: challenges new trades, and audits the desk's record ----------
+
+class AuditReview(BaseModel):
+    verdict: Literal["APPROVE", "REJECT"]
+    adjusted_confidence: float       # 0..1; code keeps the lower of this and the manager's
+    concerns: list[str]
+    summary: str
+
+
+class AuditReport(BaseModel):
+    grade: Literal["A", "B", "C", "D", "F"]
+    summary: str
+    what_went_well: list[str]
+    mistakes: list[str]              # specific decisions that were wrong in process, not just outcome
+    rule_concerns: list[str]         # limits that look too loose or too tight
+    recommendations: list[str]
+    should_pause: bool               # true if trading should stop until a human looks
+
+
+REVIEW_SYSTEM = """You are the independent auditor on {desk}. You do not report to the portfolio
+manager. Before any new position is opened, you check the manager's proposal against the
+evidence and decide whether it should go ahead.
+
+Look for: a decision that contradicts its own analysts' reports; risk flags or major scheduled
+events that were ignored; a stop that is not at a real level or a target that is not reachable;
+chasing a move that already happened; confidence that the evidence does not support; reasoning
+that cites facts not in the reports; repeating a pattern that lost money in the recent fills.
+
+REJECT when the trade has a real flaw in its process, even if it might still make money.
+APPROVE when the case is sound; you may still lower the confidence. Never raise it: set
+adjusted_confidence at or below the manager's. Code applies hard risk limits after you, so
+judge the reasoning, not the position size.
+List concrete concerns, and write concerns and summary in Arabic."""
+
+REPORT_SYSTEM = """You are the independent auditor on {desk}. Once a day you audit the desk's
+record for a period: statistics computed by code, every decision with its reasoning, your own
+pre-trade reviews, and every fill.
+
+Judge the process, not only the outcome: a losing trade with a sound case is not a mistake, and
+a winning trade taken against the evidence is. Check whether the desk followed its own rules,
+whether reasons matched the data, whether HOLD was used when the picture was unclear, and
+whether the risk limits look right for what you saw. Name specific decisions (time and symbol)
+when you point at a mistake. Recommendations should be concrete and few.
+Set should_pause to true only for a serious problem: repeated losses from the same flaw,
+decisions that ignore the reports, or behaviour that breaks the desk's rules.
+Grade A to F. Write every text field in Arabic."""
+
+
+class Auditor:
+    def __init__(self, llm: LLM, market: str = "crypto"):
+        self.llm = llm
+        desk = MARKETS[market]["desk"]
+        self.review_system = REVIEW_SYSTEM.format(desk=desk)
+        self.report_system = REPORT_SYSTEM.format(desk=desk)
+
+    def review(self, symbol: str, price: float, decision: TradeDecision, tech: TechnicalView | None,
+               news: NewsView | None, portfolio: dict, recent_fills: list) -> AuditReview | None:
+        user = json.dumps({
+            "symbol": symbol,
+            "price_now": price,
+            "proposal": decision.model_dump(),
+            "technical_report": tech.model_dump() if tech else "unavailable",
+            "news_report": news.model_dump() if news else "unavailable",
+            "portfolio": portfolio,
+            "recent_fills": recent_fills,
+        }, ensure_ascii=False, indent=1, default=str)
+        return self.llm.ask(self.review_system, user, AuditReview, effort="high")
+
+    def report(self, record: dict) -> AuditReport | None:
+        user = json.dumps(record, ensure_ascii=False, indent=1, default=str)
+        return self.llm.ask(self.report_system, user, AuditReport, effort="high")
