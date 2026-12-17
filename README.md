@@ -164,6 +164,8 @@ python -m pytest -q                    # الاختبارات
 
 ## الملفات
 
+> لملخص كامل للمشروع وقراراته والخطوات الجاية (مفيد لجلسة Claude جديدة): [`docs/HANDOFF.md`](docs/HANDOFF.md)
+
 ```
 trading_team/
   agents.py      أعضاء التيم (Claude) ونماذج تقاريرهم، ومنهم المدقق
